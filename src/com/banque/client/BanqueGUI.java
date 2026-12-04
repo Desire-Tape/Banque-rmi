@@ -11,6 +11,7 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.SwingConstants;
@@ -94,6 +95,10 @@ public class BanqueGUI extends JFrame {
     private final JLabel barreStatut = new JLabel(" ");
 
     private boolean enCours = false;
+    private boolean testEnCours = false;
+
+    // --- onglet de mesure des performances
+    private final PanneauPerformance panneauPerformance;
 
     public BanqueGUI(String hote, String port) {
         super("Banque coopérative — Client RMI");
@@ -107,9 +112,42 @@ public class BanqueGUI extends JFrame {
         add(construireBarreConnexion(), BorderLayout.NORTH);
 
         JPanel centre = new JPanel(new BorderLayout(10, 0));
+        centre.setBorder(BorderFactory.createEmptyBorder(8, 4, 4, 4));
         centre.add(construireOperations(), BorderLayout.WEST);
         centre.add(construireHistorique(), BorderLayout.CENTER);
-        add(centre, BorderLayout.CENTER);
+
+        panneauPerformance = new PanneauPerformance(client, () -> champHote.getText().trim(),
+                new PanneauPerformance.Ecouteur() {
+                    @Override
+                    public void testDemarre() {
+                        testEnCours = true;
+                        majEtatInterface();
+                    }
+
+                    @Override
+                    public void testTermine() {
+                        testEnCours = false;
+                        majEtatInterface();
+                        if (client.estConnecte()) {
+                            rafraichirCompte(); // les soldes de CPT-001 et CPT-002 ont changé pendant le test
+                        }
+                    }
+
+                    @Override
+                    public void erreur(Throwable erreur) {
+                        traiterErreur(erreur);
+                    }
+
+                    @Override
+                    public void statut(String message, Color couleur) {
+                        BanqueGUI.this.statut(message, couleur);
+                    }
+                });
+
+        JTabbedPane onglets = new JTabbedPane();
+        onglets.addTab("Opérations bancaires", centre);
+        onglets.addTab("Performance (temps moyen)", panneauPerformance);
+        add(onglets, BorderLayout.CENTER);
 
         barreStatut.setBorder(BorderFactory.createEmptyBorder(4, 2, 2, 2));
         add(barreStatut, BorderLayout.SOUTH);
@@ -117,8 +155,8 @@ public class BanqueGUI extends JFrame {
         branchezLesActions();
         majEtatInterface();
 
-        setMinimumSize(new Dimension(980, 560));
-        setSize(1120, 640);
+        setMinimumSize(new Dimension(1040, 640));
+        setSize(1180, 720);
         setLocationRelativeTo(null);
         getRootPane().setDefaultButton(boutonConnexion);
     }
@@ -183,7 +221,7 @@ public class BanqueGUI extends JFrame {
         c.weighty = 1;
         colonne.add(Box.createVerticalGlue(), c);
 
-        colonne.setPreferredSize(new Dimension(320, 0));
+        colonne.setPreferredSize(new Dimension(340, 0));
         return colonne;
     }
 
@@ -330,6 +368,15 @@ public class BanqueGUI extends JFrame {
                 r -> afficher(compte, r, "Solde du compte " + compte + " actualisé"));
     }
 
+    /** Recharge le compte affiché sans remplacer le message de la barre de statut. */
+    private void rafraichirCompte() {
+        final String compte = lireCompte(comboCompte);
+        if (compte == null) {
+            return;
+        }
+        executer(() -> releve(compte, () -> client.consulterSolde(compte)), r -> afficher(compte, r, null));
+    }
+
     private void actionDeposer() {
         final String compte = lireCompte(comboCompte);
         final Double montant = lireMontant(champMontant);
@@ -429,7 +476,9 @@ public class BanqueGUI extends JFrame {
         labelSolde.setText(formater(r.solde()) + " FCFA");
         modeleHistorique.setLignes(r.historique());
         titreHistorique.setText("Compte " + compte + " — " + r.historique().size() + " transaction(s)");
-        statut("✔ " + message + "   (appel RMI : " + r.dureeMs() + " ms)", VERT);
+        if (message != null) {
+            statut("✔ " + message + "   (appel RMI : " + r.dureeMs() + " ms)", VERT);
+        }
     }
 
     private void traiterErreur(Throwable erreur) {
@@ -451,14 +500,15 @@ public class BanqueGUI extends JFrame {
 
     private void majEtatInterface() {
         boolean connecte = client.estConnecte();
-        boolean actif = connecte && !enCours;
+        boolean actif = connecte && !enCours && !testEnCours;
 
         voyant.setText(connecte ? "● Connecté" : "● Déconnecté");
         voyant.setForeground(connecte ? VERT : ROUGE);
         boutonConnexion.setText(connecte ? "Se déconnecter" : "Se connecter");
-        boutonConnexion.setEnabled(!enCours);
-        champHote.setEnabled(!connecte && !enCours);
-        champPort.setEnabled(!connecte && !enCours);
+        boutonConnexion.setEnabled(!enCours && !testEnCours);
+        champHote.setEnabled(!connecte && !enCours && !testEnCours);
+        champPort.setEnabled(!connecte && !enCours && !testEnCours);
+        panneauPerformance.majDisponibilite(connecte && !enCours);
 
         for (JButton b : new JButton[]{boutonSolde, boutonDepot, boutonRetrait, boutonVirement, boutonHistorique}) {
             b.setEnabled(actif);
@@ -592,6 +642,8 @@ public class BanqueGUI extends JFrame {
                 for (UIManager.LookAndFeelInfo info : UIManager.getInstalledLookAndFeels()) {
                     if ("Nimbus".equals(info.getName())) {
                         UIManager.setLookAndFeel(info.getClassName());
+                        // Barre de progression dans le bleu de l'application (orange par défaut dans Nimbus).
+                        UIManager.put("nimbusOrange", new Color(0x2F6DB0));
                         break;
                     }
                 }
