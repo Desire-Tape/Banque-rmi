@@ -1,15 +1,18 @@
 package com.banque.client;
 
+import com.banque.model.SessionAuth;
 import com.banque.model.Transaction;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
+import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JPasswordField;
 import javax.swing.JScrollPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JTable;
@@ -57,6 +60,12 @@ public class BanqueGUI extends JFrame {
     private static final Color ROUGE = new Color(0xC62828);
     private static final Color GRIS = new Color(0x666666);
     private static final String[] COMPTES_CONNUS = {"CPT-001", "CPT-002", "CPT-003"};
+    private static final String[][] PROFILS_DEMO = {
+            {"conseiller — Tous les comptes", "conseiller", "banque2026"},
+            {"jean — CPT-001", "jean", "jean123"},
+            {"aminata — CPT-002", "aminata", "aminata123"},
+            {"ibrahim — CPT-003", "ibrahim", "ibrahim123"}
+    };
 
     private static final DecimalFormat FORMAT_MONTANT;
 
@@ -72,8 +81,13 @@ public class BanqueGUI extends JFrame {
     // --- connexion
     private final JTextField champHote = new JTextField("localhost", 12);
     private final JTextField champPort = new JTextField("1099", 5);
+    private final JComboBox<String> comboProfil = new JComboBox<>(new String[]{
+            PROFILS_DEMO[0][0], PROFILS_DEMO[1][0], PROFILS_DEMO[2][0], PROFILS_DEMO[3][0]
+    });
+    private final JTextField champUtilisateur = new JTextField("conseiller", 10);
+    private final JPasswordField champMotDePasse = new JPasswordField("banque2026", 10);
     private final JButton boutonConnexion = new JButton("Se connecter");
-    private final JLabel voyant = new JLabel("● Déconnecté");
+    private final JLabel voyant = new JLabel("● Déconnecté (TLS)");
 
     // --- compte / opérations
     private final JComboBox<String> comboCompte = new JComboBox<>(COMPTES_CONNUS);
@@ -155,8 +169,8 @@ public class BanqueGUI extends JFrame {
         branchezLesActions();
         majEtatInterface();
 
-        setMinimumSize(new Dimension(1040, 640));
-        setSize(1180, 720);
+        setMinimumSize(new Dimension(1080, 680));
+        setSize(1200, 750);
         setLocationRelativeTo(null);
         getRootPane().setDefaultButton(boutonConnexion);
     }
@@ -164,16 +178,33 @@ public class BanqueGUI extends JFrame {
     // ================================================================== construction de l'interface
 
     private JPanel construireBarreConnexion() {
-        JPanel barre = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
-        barre.setBorder(titre("Serveur RMI"));
-        barre.add(new JLabel("Hôte :"));
-        barre.add(champHote);
-        barre.add(new JLabel("Port :"));
-        barre.add(champPort);
-        barre.add(boutonConnexion);
-        barre.add(Box.createHorizontalStrut(12));
+        JPanel barre = new JPanel();
+        barre.setLayout(new BoxLayout(barre, BoxLayout.Y_AXIS));
+        barre.setBorder(titre("Serveur RMI sécurisé (TLS + Authentification)"));
+
+        JPanel ligneServeur = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
+        ligneServeur.add(new JLabel("Hôte :"));
+        ligneServeur.add(champHote);
+        ligneServeur.add(new JLabel("Port :"));
+        ligneServeur.add(champPort);
+        ligneServeur.add(new JLabel("Profil de démo :"));
+        comboProfil.setPrototypeDisplayValue("conseiller — Tous les comptes    ");
+        ligneServeur.add(comboProfil);
+        ligneServeur.add(Box.createHorizontalStrut(10));
         voyant.setFont(voyant.getFont().deriveFont(Font.BOLD));
-        barre.add(voyant);
+        ligneServeur.add(voyant);
+        ligneServeur.setAlignmentX(LEFT_ALIGNMENT);
+
+        JPanel ligneAuth = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
+        ligneAuth.add(new JLabel("Identifiant :"));
+        ligneAuth.add(champUtilisateur);
+        ligneAuth.add(new JLabel("Mot de passe :"));
+        ligneAuth.add(champMotDePasse);
+        ligneAuth.add(boutonConnexion);
+        ligneAuth.setAlignmentX(LEFT_ALIGNMENT);
+
+        barre.add(ligneServeur);
+        barre.add(ligneAuth);
         return barre;
     }
 
@@ -221,7 +252,7 @@ public class BanqueGUI extends JFrame {
         c.weighty = 1;
         colonne.add(Box.createVerticalGlue(), c);
 
-        colonne.setPreferredSize(new Dimension(340, 0));
+        colonne.setPreferredSize(new Dimension(370, 0));
         return colonne;
     }
 
@@ -293,7 +324,9 @@ public class BanqueGUI extends JFrame {
         c.anchor = GridBagConstraints.WEST;
         if (etiquette != null) {
             c.gridx = 0;
-            carte.add(new JLabel(etiquette), c);
+            JLabel label = new JLabel(etiquette);
+            label.setMinimumSize(label.getPreferredSize());
+            carte.add(label, c);
             c.gridx = 1;
             c.weightx = 1;
             c.fill = GridBagConstraints.HORIZONTAL;
@@ -308,6 +341,13 @@ public class BanqueGUI extends JFrame {
     // ================================================================== actions
 
     private void branchezLesActions() {
+        comboProfil.addActionListener(e -> {
+            int idx = comboProfil.getSelectedIndex();
+            if (idx >= 0 && idx < PROFILS_DEMO.length) {
+                champUtilisateur.setText(PROFILS_DEMO[idx][1]);
+                champMotDePasse.setText(PROFILS_DEMO[idx][2]);
+            }
+        });
         boutonConnexion.addActionListener(e -> {
             if (client.estConnecte()) {
                 deconnecter();
@@ -324,6 +364,8 @@ public class BanqueGUI extends JFrame {
 
     private void connecter() {
         final String hote = champHote.getText().trim();
+        final String identifiant = champUtilisateur.getText().trim();
+        final String motDePasse = new String(champMotDePasse.getPassword());
         final int port;
         try {
             port = Integer.parseInt(champPort.getText().trim());
@@ -338,24 +380,37 @@ public class BanqueGUI extends JFrame {
             erreurSaisie("Veuillez saisir l'adresse du serveur.");
             return;
         }
-        statut("Connexion à " + hote + ":" + port + "...", GRIS);
+        if (identifiant.isEmpty() || motDePasse.isEmpty()) {
+            erreurSaisie("Veuillez saisir un identifiant et un mot de passe.");
+            return;
+        }
+        statut("Connexion TLS et authentification sur " + hote + ":" + port + "...", GRIS);
         executer(() -> {
-            client.connecter(hote, port);
+            client.connecter(hote, port, identifiant, motDePasse);
             return null;
         }, rien -> {
+            SessionAuth s = client.getSession();
+            if (s != null && !"CONSEILLER".equals(s.getRole()) && !s.getComptesAutorises().isEmpty()) {
+                comboCompte.setSelectedItem(s.getComptesAutorises().get(0));
+            }
             majEtatInterface();
-            statut("✔ Connecté au serveur " + hote + ":" + port, VERT);
+            statut("✔ Connecté en TLS en tant que " + identifiant + " sur " + hote + ":" + port, VERT);
             actionConsulter();
         });
     }
 
     private void deconnecter() {
-        client.deconnecter();
-        labelSolde.setText("—");
-        modeleHistorique.setLignes(Collections.emptyList());
-        titreHistorique.setText("Historique");
-        majEtatInterface();
-        statut("Déconnecté.", GRIS);
+        statut("Déconnexion...", GRIS);
+        executer(() -> {
+            client.deconnecter();
+            return null;
+        }, rien -> {
+            labelSolde.setText("—");
+            modeleHistorique.setLignes(Collections.emptyList());
+            titreHistorique.setText("Historique");
+            majEtatInterface();
+            statut("Déconnecté.", GRIS);
+        });
     }
 
     /** Consulte le solde puis recharge l'historique du compte sélectionné. */
@@ -501,13 +556,23 @@ public class BanqueGUI extends JFrame {
     private void majEtatInterface() {
         boolean connecte = client.estConnecte();
         boolean actif = connecte && !enCours && !testEnCours;
+        SessionAuth s = client.getSession();
 
-        voyant.setText(connecte ? "● Connecté" : "● Déconnecté");
+        if (connecte && s != null) {
+            String portee = "CONSEILLER".equals(s.getRole())
+                    ? "Tous les comptes" : String.join(", ", s.getComptesAutorises());
+            voyant.setText("● TLS actif — " + s.getIdentifiant() + " (" + portee + ")");
+        } else {
+            voyant.setText("● Déconnecté (TLS)");
+        }
         voyant.setForeground(connecte ? VERT : ROUGE);
         boutonConnexion.setText(connecte ? "Se déconnecter" : "Se connecter");
         boutonConnexion.setEnabled(!enCours && !testEnCours);
         champHote.setEnabled(!connecte && !enCours && !testEnCours);
         champPort.setEnabled(!connecte && !enCours && !testEnCours);
+        comboProfil.setEnabled(!connecte && !enCours && !testEnCours);
+        champUtilisateur.setEnabled(!connecte && !enCours && !testEnCours);
+        champMotDePasse.setEnabled(!connecte && !enCours && !testEnCours);
         panneauPerformance.majDisponibilite(connecte && !enCours);
 
         for (JButton b : new JButton[]{boutonSolde, boutonDepot, boutonRetrait, boutonVirement, boutonHistorique}) {

@@ -1,10 +1,13 @@
 package com.banque.server;
 
 import com.banque.model.Compte;
+import com.banque.model.SessionAuth;
 import com.banque.model.Transaction;
 import com.banque.rmi.BanqueService;
-
+import com.banque.security.GestionnaireAuth;
 import java.rmi.RemoteException;
+import java.rmi.server.RMIClientSocketFactory;
+import java.rmi.server.RMIServerSocketFactory;
 import java.rmi.server.UnicastRemoteObject;
 import java.util.List;
 import java.util.Map;
@@ -16,13 +19,25 @@ public class BanqueServiceImpl extends UnicastRemoteObject implements BanqueServ
 
     private final Map<String, Compte> comptes = new ConcurrentHashMap<>();
     private final AtomicInteger compteurTx = new AtomicInteger(1);
+    private final GestionnaireAuth auth = new GestionnaireAuth();
 
-    public BanqueServiceImpl() throws RemoteException {
-        super();
+    public BanqueServiceImpl(int portService, RMIClientSocketFactory csf, RMIServerSocketFactory ssf)
+            throws RemoteException {
+        super(portService, csf, ssf);
         // Jeu de données standardisé partagé avec le binôme gRPC
         comptes.put("CPT-001", new Compte("CPT-001", "Kouassi Jean", 500000.0));
         comptes.put("CPT-002", new Compte("CPT-002", "Touré Aminata", 250000.0));
         comptes.put("CPT-003", new Compte("CPT-003", "Koné Ibrahim", 100000.0));
+    }
+
+    @Override
+    public SessionAuth authentifier(String identifiant, String motDePasse) throws RemoteException {
+        return auth.authentifier(identifiant, motDePasse);
+    }
+
+    @Override
+    public void deconnecter(String jeton) throws RemoteException {
+        auth.revoquer(jeton);
     }
 
     private Compte getCompteExistant(String numeroCompte) throws RemoteException {
@@ -47,7 +62,8 @@ public class BanqueServiceImpl extends UnicastRemoteObject implements BanqueServ
     }
 
     @Override
-    public double consulterSolde(String numeroCompte) throws RemoteException {
+    public double consulterSolde(String jeton, String numeroCompte) throws RemoteException {
+        auth.verifierAccesCompte(jeton, numeroCompte);
         Compte c = getCompteExistant(numeroCompte);
         synchronized (c) {
             return c.getSolde();
@@ -55,7 +71,8 @@ public class BanqueServiceImpl extends UnicastRemoteObject implements BanqueServ
     }
 
     @Override
-    public double deposer(String numeroCompte, double montant) throws RemoteException {
+    public double deposer(String jeton, String numeroCompte, double montant) throws RemoteException {
+        auth.verifierAccesCompte(jeton, numeroCompte);
         verifierMontantPositif(montant);
         Compte c = getCompteExistant(numeroCompte);
         synchronized (c) {
@@ -69,7 +86,8 @@ public class BanqueServiceImpl extends UnicastRemoteObject implements BanqueServ
     }
 
     @Override
-    public double retirer(String numeroCompte, double montant) throws RemoteException {
+    public double retirer(String jeton, String numeroCompte, double montant) throws RemoteException {
+        auth.verifierAccesCompte(jeton, numeroCompte);
         verifierMontantPositif(montant);
         Compte c = getCompteExistant(numeroCompte);
         synchronized (c) {
@@ -87,7 +105,9 @@ public class BanqueServiceImpl extends UnicastRemoteObject implements BanqueServ
     }
 
     @Override
-    public boolean virer(String compteSource, String compteDestination, double montant) throws RemoteException {
+    public boolean virer(String jeton, String compteSource, String compteDestination, double montant)
+            throws RemoteException {
+        auth.verifierAccesCompte(jeton, compteSource);
         verifierMontantPositif(montant);
         Compte src = getCompteExistant(compteSource);
         Compte dst = getCompteExistant(compteDestination);
@@ -121,7 +141,8 @@ public class BanqueServiceImpl extends UnicastRemoteObject implements BanqueServ
     }
 
     @Override
-    public List<Transaction> listerHistorique(String numeroCompte) throws RemoteException {
+    public List<Transaction> listerHistorique(String jeton, String numeroCompte) throws RemoteException {
+        auth.verifierAccesCompte(jeton, numeroCompte);
         Compte c = getCompteExistant(numeroCompte);
         synchronized (c) {
             return c.getHistorique();

@@ -1,5 +1,7 @@
 package com.banque.client;
 
+import com.banque.model.SessionAuth;
+
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -284,6 +286,14 @@ class PanneauPerformance extends JPanel {
 
     private void lancer() {
         if (travail != null || !client.estConnecte()) {
+            return;
+        }
+        SessionAuth s = client.getSession();
+        if (s != null && (!s.peutAcceder("CPT-001") || !s.peutAcceder("CPT-002") || !s.peutAcceder("CPT-003"))) {
+            JOptionPane.showMessageDialog(this,
+                    "Le protocole de benchmark sollicite CPT-001, CPT-002 et CPT-003.\n"
+                            + "Connectez-vous avec le profil « conseiller » pour lancer les 1 000 appels.",
+                    "Profil restreint", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
         try {

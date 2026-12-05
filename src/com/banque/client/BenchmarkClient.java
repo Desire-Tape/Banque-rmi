@@ -1,6 +1,8 @@
 package com.banque.client;
 
+import com.banque.model.SessionAuth;
 import com.banque.rmi.BanqueService;
+import com.banque.security.SecuriteRMI;
 import com.banque.server.ServeurRMI;
 
 import java.io.IOException;
@@ -16,11 +18,13 @@ import java.util.Locale;
 /**
  * Mesure du temps moyen de N appels RMI (question 4 du cas pratique).
  *
- * Usage : java com.banque.client.BenchmarkClient [hote] [port] [nbAppels] [scenario]
- *   - hote     : "localhost" (même machine) ou l'adresse IP du serveur (deux machines)
- *   - port     : 1099 par défaut
- *   - nbAppels : 1000 par défaut
- *   - scenario : étiquette du fichier de résultats ; par défaut "local" ou "distant" selon l'hôte
+ * Usage : java com.banque.client.BenchmarkClient [hote] [port] [nbAppels] [scenario] [identifiant] [motDePasse]
+ *   - hote        : "localhost" (même machine) ou l'adresse IP du serveur (deux machines)
+ *   - port        : 1099 par défaut
+ *   - nbAppels    : 1000 par défaut
+ *   - scenario    : étiquette du fichier de résultats ; par défaut "local" ou "distant" selon l'hôte
+ *   - identifiant : "conseiller" par défaut
+ *   - motDePasse  : "banque2026" par défaut
  *
  * Protocole (à reproduire à l'identique côté gRPC pour que la comparaison soit juste) :
  *   1. Le serveur vient d'être (re)démarré : jeu de données initial.
@@ -105,41 +109,57 @@ public class BenchmarkClient {
     }
 
     public static void main(String[] args) throws Exception {
+        SecuriteRMI.initialiserClient();
+
         final String hote = args.length > 0 ? args[0] : "localhost";
         final int port = args.length > 1 ? Integer.parseInt(args[1]) : ServeurRMI.PORT;
         final int n = args.length > 2 ? Integer.parseInt(args[2]) : 1000;
         final String scenario = args.length > 3 ? args[3] : (estLocal(hote) ? "local" : "distant");
+        final String identifiant = args.length > 4 ? args[4] : "conseiller";
+        final String motDePasse = args.length > 5 ? args[5] : "banque2026";
 
-        BanqueService service = (BanqueService) LocateRegistry.getRegistry(hote, port).lookup(ServeurRMI.NOM_SERVICE);
+        BanqueService service = (BanqueService) LocateRegistry
+                .getRegistry(hote, port, SecuriteRMI.creerFabriqueClientTls())
+                .lookup(ServeurRMI.NOM_SERVICE);
+        SessionAuth session = service.authentifier(identifiant, motDePasse);
+        final String jeton = session.getJeton();
 
-        System.out.println("=== Benchmark RMI : " + hote + ":" + port + " | " + n + " appels par opération | scénario : "
-                + scenario + " ===");
+        System.out.println("=== Benchmark RMI sécurisé (TLS) : " + hote + ":" + port + " | " + n
+                + " appels par opération | scénario : " + scenario + " | utilisateur : " + identifiant + " ===");
 
-        // 2. Préparation de l'historique de référence
-        int taille = service.listerHistorique("CPT-003").size();
-        for (int i = taille; i < TAILLE_HISTORIQUE_REFERENCE; i++) {
-            service.deposer("CPT-003", 1);
-        }
-        taille = service.listerHistorique("CPT-003").size();
-        System.out.println("Historique de CPT-003 : " + taille + " transaction(s) (référence : "
-                + TAILLE_HISTORIQUE_REFERENCE + ")");
-        if (taille > TAILLE_HISTORIQUE_REFERENCE) {
-            System.out.println("/!\\ Le serveur n'a pas été redémarré : les mesures ne sont pas comparables au protocole.");
-        }
-
-        // 3. Échauffement
-        System.out.println("Échauffement : " + ECHAUFFEMENT + " appels...");
-        for (int i = 0; i < ECHAUFFEMENT; i++) {
-            service.consulterSolde("CPT-001");
-        }
-
-        // 4. Mesure
         List<Resultat> resultats = new ArrayList<>();
-        resultats.add(mesurer("consulterSolde", n, () -> service.consulterSolde("CPT-001")));
-        resultats.add(mesurer("deposer", n, () -> service.deposer("CPT-001", 1)));
-        resultats.add(mesurer("retirer", n, () -> service.retirer("CPT-001", 1)));
-        resultats.add(mesurer("virer", n, () -> service.virer("CPT-001", "CPT-002", 1)));
-        resultats.add(mesurer("listerHistorique", n, () -> service.listerHistorique("CPT-003")));
+        try {
+            // 2. Préparation de l'historique de référence
+            int taille = service.listerHistorique(jeton, "CPT-003").size();
+            for (int i = taille; i < TAILLE_HISTORIQUE_REFERENCE; i++) {
+                service.deposer(jeton, "CPT-003", 1);
+            }
+            taille = service.listerHistorique(jeton, "CPT-003").size();
+            System.out.println("Historique de CPT-003 : " + taille + " transaction(s) (référence : "
+                    + TAILLE_HISTORIQUE_REFERENCE + ")");
+            if (taille > TAILLE_HISTORIQUE_REFERENCE) {
+                System.out.println("/!\\ Le serveur n'a pas été redémarré : les mesures ne sont pas comparables au protocole.");
+            }
+
+            // 3. Échauffement
+            System.out.println("Échauffement : " + ECHAUFFEMENT + " appels...");
+            for (int i = 0; i < ECHAUFFEMENT; i++) {
+                service.consulterSolde(jeton, "CPT-001");
+            }
+
+            // 4. Mesure
+            resultats.add(mesurer("consulterSolde", n, () -> service.consulterSolde(jeton, "CPT-001")));
+            resultats.add(mesurer("deposer", n, () -> service.deposer(jeton, "CPT-001", 1)));
+            resultats.add(mesurer("retirer", n, () -> service.retirer(jeton, "CPT-001", 1)));
+            resultats.add(mesurer("virer", n, () -> service.virer(jeton, "CPT-001", "CPT-002", 1)));
+            resultats.add(mesurer("listerHistorique", n, () -> service.listerHistorique(jeton, "CPT-003")));
+        } finally {
+            try {
+                service.deconnecter(jeton);
+            } catch (RemoteException ignore) {
+                // fermeture best-effort de la session
+            }
+        }
 
         afficher(resultats);
         String fichier = "resultats-rmi-" + scenario + ".csv";
